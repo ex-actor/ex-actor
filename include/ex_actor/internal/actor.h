@@ -92,7 +92,7 @@ class TypeErasedActor {
 class TypeErasedActorActivationContext {
  public:
   virtual ~TypeErasedActorActivationContext() = default;
-  virtual bool UsesInlineScheduler(size_t scheduler_index) const = 0;
+  virtual bool IsInlineScheduler(size_t scheduler_index) const = 0;
   virtual void Schedule(TypeErasedActor* actor, ex::simple_counting_scope::token scope_token) = 0;
 };
 
@@ -132,9 +132,9 @@ class ActorActivationContext : public TypeErasedActorActivationContext {
  public:
   explicit ActorActivationContext(Scheduler scheduler) : scheduler_(std::move(scheduler)) {}
 
-  bool UsesInlineScheduler(size_t scheduler_index) const override {
-    if constexpr (requires { scheduler_.UsesInlineScheduler(scheduler_index); }) {
-      return scheduler_.UsesInlineScheduler(scheduler_index);
+  bool IsInlineScheduler(size_t scheduler_index) const override {
+    if constexpr (std::is_base_of_v<SchedulerUnionSchedulerBase, Scheduler>) {
+      return Scheduler::IsInlineScheduler(scheduler_index);
     } else {
       return std::is_same_v<Scheduler, ex::inline_scheduler>;
     }
@@ -308,7 +308,7 @@ class Actor : public TypeErasedActor {
   explicit Actor(std::unique_ptr<TypeErasedActorActivationContext> activation_context, ActorConfig actor_config,
                  Args... args)
       : TypeErasedActor(std::move(actor_config)), activation_context_(std::move(activation_context)) {
-    if (!activation_context_->UsesInlineScheduler(actor_config_.scheduler_index)) {
+    if (!activation_context_->IsInlineScheduler(actor_config_.scheduler_index)) {
       mailbox_set_.emplace(actor_config_.mailbox_configs);
     }
     if constexpr (kCreateFn != nullptr) {

@@ -23,6 +23,12 @@
 #include "ex_actor/internal/logging.h"
 #include "ex_actor/internal/scheduler/shared/stoppable_scheduler_completion_signatures.h"
 
+namespace ex_actor::internal {
+
+struct SchedulerUnionSchedulerBase : ex::scheduler_t {};
+
+}  // namespace ex_actor::internal
+
 namespace ex_actor {
 
 template <class... Schedulers>
@@ -41,9 +47,9 @@ class SchedulerUnion {
 
   Scheduler GetScheduler() { return Scheduler {.scheduler_union = this}; }
 
-  struct Scheduler : ex::scheduler_t {
+  struct Scheduler : internal::SchedulerUnionSchedulerBase {
     SchedulerUnion* scheduler_union;
-    static bool UsesInlineScheduler(size_t scheduler_index) {
+    static bool IsInlineScheduler(size_t scheduler_index) {
       constexpr bool kInline[] = {std::is_same_v<Schedulers, ex::inline_scheduler>...};
       EXA_THROW_CHECK_LT(scheduler_index, sizeof...(Schedulers)) << "Scheduler index out of range";
       return kInline[scheduler_index];

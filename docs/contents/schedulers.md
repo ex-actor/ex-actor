@@ -48,6 +48,14 @@ int main() {
 
 If you are interested in how actor interacts with the schedulers, you can read [understanding how actor is scheduled](#understanding-how-actor-is-scheduled) section.
 
+## Inline scheduler
+
+Pass `stdexec::inline_scheduler{}` to `ex_actor::Init` or the `ActorRegistry` constructor to execute user actor methods directly. You can also select the inline scheduler for individual actors through `SchedulerUnion` and `ActorConfig::scheduler_index`.
+
+`Send` and `SendLocal` still return lazy senders. Starting a local send invokes the method on the submitting thread and bypasses the mailbox, including its capacity and activation hook. A nested send to the same actor can immediately reenter it. Concurrent callers can execute methods on the same instance simultaneously, so synchronize shared mutable state when using multiple threads.
+
+An `stdexec::task` method can suspend. When an awaited sender completes on a worker, the coroutine can resume directly on that worker. Join outstanding sends before destroying the actor, including sends whose methods are suspended.
+
 ## ex_actor Bundled Schedulers
 
 We provide some handy schedulers out-of-box.

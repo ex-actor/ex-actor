@@ -15,6 +15,7 @@
 #pragma once
 
 #include <tuple>
+#include <type_traits>
 #include <utility>
 #include <variant>
 
@@ -42,6 +43,11 @@ class SchedulerUnion {
 
   struct Scheduler : ex::scheduler_t {
     SchedulerUnion* scheduler_union;
+    static bool UsesInlineScheduler(size_t scheduler_index) {
+      constexpr bool kInline[] = {std::is_same_v<Schedulers, ex::inline_scheduler>...};
+      EXA_THROW_CHECK_LT(scheduler_index, sizeof...(Schedulers)) << "Scheduler index out of range";
+      return kInline[scheduler_index];
+    }
     Sender schedule() const noexcept { return {.scheduler_union = scheduler_union}; }
     friend bool operator==(const Scheduler& lhs, const Scheduler& rhs) noexcept {
       return lhs.scheduler_union == rhs.scheduler_union;

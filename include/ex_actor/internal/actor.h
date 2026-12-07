@@ -18,6 +18,8 @@
 #include <atomic>
 #include <cstddef>
 #include <memory>
+#include <optional>
+#include <type_traits>
 #include <utility>
 
 #include <rfl/Tuple.hpp>
@@ -90,6 +92,7 @@ class TypeErasedActor {
 class TypeErasedActorActivationContext {
  public:
   virtual ~TypeErasedActorActivationContext() = default;
+  virtual bool UsesInlineScheduler(size_t scheduler_index) const = 0;
   virtual void Schedule(TypeErasedActor* actor, ex::simple_counting_scope::token scope_token) = 0;
 };
 
@@ -128,6 +131,14 @@ class ActorActivationContext : public TypeErasedActorActivationContext {
 
  public:
   explicit ActorActivationContext(Scheduler scheduler) : scheduler_(std::move(scheduler)) {}
+
+  bool UsesInlineScheduler(size_t scheduler_index) const override {
+    if constexpr (requires { scheduler_.UsesInlineScheduler(scheduler_index); }) {
+      return scheduler_.UsesInlineScheduler(scheduler_index);
+    } else {
+      return std::is_same_v<Scheduler, ex::inline_scheduler>;
+    }
+  }
 
   void Schedule(TypeErasedActor* actor, ScopeToken scope_token) override {
     auto sender = MakeSender(scheduler_, actor);
@@ -296,9 +307,10 @@ class Actor : public TypeErasedActor {
   template <typename... Args>
   explicit Actor(std::unique_ptr<TypeErasedActorActivationContext> activation_context, ActorConfig actor_config,
                  Args... args)
-      : TypeErasedActor(std::move(actor_config)),
-        activation_context_(std::move(activation_context)),
-        mailbox_set_(actor_config_.mailbox_configs) {
+      : TypeErasedActor(std::move(actor_config)), activation_context_(std::move(activation_context)) {
+    if (!activation_context_->UsesInlineScheduler(actor_config_.scheduler_index)) {
+      mailbox_set_.emplace(actor_config_.mailbox_configs);
+    }
     if constexpr (kCreateFn != nullptr) {
       using ReturnType = FnReturnType<kCreateFn>;
       static_assert(
@@ -341,13 +353,26 @@ class Actor : public TypeErasedActor {
     if (!changed) {
       co_return;
     }
+    if (!mailbox_set_) {
+      async_scope_.close();
+      co_await async_scope_.join();
+      user_class_instance_.reset();
+      co_return;
+    }
     pending_message_count_.fetch_add(1, std::memory_order_release);
     TryActivate();
     co_await async_scope_.join();
   }
 
   void PushMessage(TypeErasedActorMessage* task, size_t mailbox_index) override {
-    mailbox_set_.Push(mailbox_index, task);
+    if (!mailbox_set_) {
+      // Keep the actor alive while this thread executes a method or coroutine continuation.
+      auto association = async_scope_.get_token().try_associate();
+      EXA_THROW_CHECK(association) << "Cannot call an inline actor during destruction";
+      task->Execute();
+      return;
+    }
+    mailbox_set_->Push(mailbox_index, task);
     pending_message_count_.fetch_add(1, std::memory_order_release);
     if (ShouldActivate(MailboxPushEvent {.mailbox_index = mailbox_index})) {
       TryActivate();
@@ -358,7 +383,7 @@ class Actor : public TypeErasedActor {
 
  private:
   std::unique_ptr<TypeErasedActorActivationContext> activation_context_;
-  MailboxSet mailbox_set_;
+  std::optional<MailboxSet> mailbox_set_;
   std::atomic_size_t pending_message_count_ = 0;
   std::unique_ptr<UserClass> user_class_instance_;
   ex::simple_counting_scope async_scope_;
@@ -417,13 +442,13 @@ class Actor : public TypeErasedActor {
     size_t message_executed = 0;
     size_t message_execution_limit = std::min(actor_config_.max_message_executed_per_activation,
                                               pending_message_count_.load(std::memory_order_acquire));
-    auto mailbox_number = mailbox_set_.MailboxCount();
+    auto mailbox_number = mailbox_set_->MailboxCount();
     // Walk each mailbox once, fully draining it before moving on to the next, subject
     // to the per-activation message limit. Messages pushed after the walk reaches a
     // later mailbox stay queued for the next activation.
     bool limit_reached = false;
     for (size_t mailbox_index = 0; mailbox_index < mailbox_number && !limit_reached; ++mailbox_index) {
-      while (auto optional_msg = mailbox_set_.TryPop(mailbox_index)) {
+      while (auto optional_msg = mailbox_set_->TryPop(mailbox_index)) {
         optional_msg.value()->Execute();
         message_executed++;
         if (message_executed >= message_execution_limit) [[unlikely]] {

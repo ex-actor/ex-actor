@@ -56,10 +56,15 @@ CPMAddPackage(
   OPTIONS "BUILD_TESTING OFF"
   OPTIONS "CMAKE_CXX_FLAGS -w"
 )
+if(MSVC)
+  # Backport the processor type deduction fix from getml/reflect-cpp#794 for MSVC 14.52.
+  set(reflectcpp_patch PATCH_COMMAND git apply --ignore-space-change "${CMAKE_CURRENT_LIST_DIR}/cmake/reflectcpp-msvc.patch")
+endif()
 CPMAddPackage(
   NAME reflectcpp
   GITHUB_REPOSITORY getml/reflect-cpp
   GIT_TAG v0.26.2
+  ${reflectcpp_patch}
   OPTIONS "REFLECTCPP_BUILD_BENCHMARKS OFF"
   OPTIONS "REFLECTCPP_JSON OFF"
   OPTIONS "REFLECTCPP_CAPNPROTO ON"

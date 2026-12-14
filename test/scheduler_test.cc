@@ -242,6 +242,90 @@ struct TestActor2 {
   uint64_t GetThreadId() { return std::hash<std::thread::id> {}(std::this_thread::get_id()); }
 };
 
+struct InlineActor {
+  ex_actor::ActorRuntimeInfo<InlineActor> info;
+  int calls = 0;
+
+  void ExActorOnSpawned(const ex_actor::ActorRuntimeInfo<InlineActor>& runtime_info) { info = runtime_info; }
+  bool ExActorShouldActivate(ex_actor::MailboxPushEvent) {
+    ADD_FAILURE() << "Inline dispatch reached the mailbox activation hook";
+    return true;
+  }
+
+  void Increment() {
+    EXPECT_EQ(info.pending_message_count->load(), 0u);
+    ++calls;
+  }
+
+  ex::task<int> CallSelf() {
+    ex::simple_counting_scope scope;
+    ex::spawn(info.self_actor_ref.SendLocal<&InlineActor::Increment>() | ex_actor::DiscardResult(), scope.get_token());
+    EXPECT_EQ(calls, 1);
+    co_await scope.join();
+    co_return calls;
+  }
+
+  ex::task<std::thread::id> ResumeOnWorker(ex_actor::WorkSharingThreadPool::Scheduler worker) {
+    co_await ex::schedule(worker);
+    EXPECT_EQ(info.pending_message_count->load(), 0u);
+    co_return std::this_thread::get_id();
+  }
+};
+
+TEST(SchedulerTest, InlineActorBypassesMailboxForSelfSendAndResumption) {
+  ex_actor::ActorRegistry registry(ex::inline_scheduler {});
+  auto [actor] = ex::sync_wait(registry.Spawn<InlineActor>()).value();
+  auto [calls] = ex::sync_wait(actor.Send<&InlineActor::CallSelf>()).value();
+  EXPECT_EQ(calls, 1);
+
+  ex_actor::WorkSharingThreadPool pool(/*thread_count=*/1, /*start_workers_immediately=*/false);
+  ex::simple_counting_scope scope;
+  std::thread::id resumed_on;
+  auto sender = actor.SendLocal<&InlineActor::ResumeOnWorker>(pool.GetScheduler()) |
+                ex::then([&](std::thread::id id) { resumed_on = id; });
+  ex::spawn(std::move(sender) | ex_actor::DiscardResult(), scope.get_token());
+  EXPECT_EQ(resumed_on, std::thread::id {});
+  pool.StartWorkers();
+  ex::sync_wait(scope.join());
+  auto [worker] = ex::sync_wait(ex::schedule(pool.GetScheduler()) | ex::then(std::this_thread::get_id)).value();
+  EXPECT_EQ(resumed_on, worker);
+}
+
+TEST(SchedulerTest, InlineActorExecutesConcurrentCallsOnTheirSubmittingThreads) {
+  struct Actor {
+    void Hold(std::latch* entered, std::latch* release) {
+      entered->count_down();
+      release->wait();
+    }
+    std::thread::id Caller() { return std::this_thread::get_id(); }
+  };
+  ex_actor::ActorRegistry registry(ex::inline_scheduler {});
+  auto [actor] = ex::sync_wait(registry.Spawn<Actor>()).value();
+  std::latch entered(/*expected=*/1);
+  std::latch release(/*expected=*/1);
+  std::jthread first([&] { ex::sync_wait(actor.SendLocal<&Actor::Hold>(&entered, &release)); });
+  entered.wait();
+  std::thread::id second;
+  ex::simple_counting_scope scope;
+  auto sender = actor.SendLocal<&Actor::Caller>() | ex::then([&](std::thread::id id) { second = id; });
+  ex::spawn(std::move(sender) | ex_actor::DiscardResult(), scope.get_token());
+  EXPECT_EQ(second, std::this_thread::get_id());
+  release.count_down();
+  ex::sync_wait(scope.join());
+}
+
+TEST(SchedulerTest, SchedulerUnionSelectsInlineDispatchPerActor) {
+  ex_actor::WorkSharingThreadPool pool(/*thread_count=*/1);
+  ex_actor::SchedulerUnion schedulers(pool.GetScheduler(), ex::inline_scheduler {});
+  ex_actor::ActorRegistry registry(schedulers.GetScheduler());
+  auto [direct] = ex::sync_wait(registry.Spawn<InlineActor>().WithConfig({.scheduler_index = 1})).value();
+  auto [calls] = ex::sync_wait(direct.Send<&InlineActor::CallSelf>()).value();
+  EXPECT_EQ(calls, 1);
+  auto [queued] = ex::sync_wait(registry.Spawn<TestActor2>()).value();
+  auto [thread_id] = ex::sync_wait(queued.Send<&TestActor2::GetThreadId>()).value();
+  EXPECT_NE(thread_id, std::hash<std::thread::id> {}(std::this_thread::get_id()));
+}
+
 TEST(SchedulerTest, SchedulerUnionTest) {
   ex_actor::WorkSharingThreadPool thread_pool1(1);
   ex_actor::WorkSharingThreadPool thread_pool2(1);

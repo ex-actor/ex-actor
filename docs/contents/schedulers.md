@@ -207,6 +207,14 @@ When an actor is activated, it will be pushed to the specified scheduler.
 It's useful when you want to split actors by groups. E.g. some control-flow actors and some data-processing actors, and you want the control-flow
 actors to run in a dedicated thread pool, scheduled preemptively with the other group, so they won't be blocked by the data-processing actors.
 
+## Inline scheduler
+
+Pass `stdexec::inline_scheduler{}` to `ex_actor::Init` or the `ActorRegistry` constructor to execute user actor methods directly. You can also select the inline scheduler for individual actors through `SchedulerUnion` and `ActorConfig::scheduler_index`.
+
+`Send` and `SendLocal` still return lazy senders. Starting a local send invokes the method on the submitting thread and bypasses the mailbox, including its capacity and activation hook. A nested send to the same actor can immediately reenter it. Concurrent callers can execute methods on the same instance simultaneously, so synchronize shared mutable state when using multiple threads.
+
+An `stdexec::task` method can suspend. When an awaited sender completes on a worker, the coroutine can resume directly on that worker. Join outstanding sends before destroying the actor, including sends whose methods are suspended.
+
 ## Understanding how actor is scheduled
 
 Now you've learnt the basic usage of `ex_actor`. Next we'll dig a little deep, to understand how an actor is scheduled.

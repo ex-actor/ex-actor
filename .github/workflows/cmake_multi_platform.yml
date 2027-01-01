@@ -14,21 +14,12 @@ concurrency:
 
 jobs:
   build_and_test:
-    # os + compiler + cxxflags
-    name: ${{ matrix.toolchain.os }}+${{ matrix.toolchain.compiler.cc }}${{ matrix.toolchain.cxxflags && format('({0})', matrix.toolchain.cxxflags) || '' }}
+    name: ${{ matrix.toolchain.name || format('{0}+{1}', matrix.toolchain.os, matrix.toolchain.compiler.cc) }}${{ matrix.toolchain.cxxflags && format('({0})', matrix.toolchain.cxxflags) || '' }}
     runs-on: ${{ matrix.toolchain.os }}
+    container: ${{ matrix.toolchain.container }}
 
     strategy:
-      # Set fail-fast to false to ensure that feedback is delivered for all matrix combinations. Consider changing this to true when your workflow is stable.
       fail-fast: false
-
-      # Set up a matrix to run the following 3 configurations:
-      # 1. <Windows, Release, latest MSVC compiler toolchain on the default runner image, default generator>
-      # 2. <Linux, Release, latest GCC compiler toolchain on the default runner image, default generator>
-      # 3. <Linux, Release, latest Clang compiler toolchain on the default runner image, default generator>
-      # 4. <Macos, Release, latest Clang compiler toolchain on the default runner image, default generator>
-      #
-      # To add more build types (Release, Debug, RelWithDebInfo, etc.) customize the build_type list.
       matrix:
         build_type: [RelWithDebInfo]
         toolchain:
@@ -36,9 +27,16 @@ jobs:
           # macOS baseline
           - { os: macos-26, compiler: { cc: clang, cpp: clang++ } }
           # GCC versions
-          - { os: ubuntu-24.04, compiler: { cc: gcc-12, cpp: g++-12 } }
+          - { os: ubuntu-24.04, compiler: { cc: gcc-12, cpp: g++-12 }, parallel: 2 }
           - { os: ubuntu-24.04, compiler: { cc: gcc-13, cpp: g++-13 } }
-          - { os: ubuntu-24.04, compiler: { cc: gcc-14, cpp: g++-14 } }
+          - { os: ubuntu-24.04, compiler: { cc: gcc-14, cpp: g++-14 }, parallel: 2 }
+          - os: ubuntu-24.04
+            name: GCC 16 / C++26
+            container: gcc:16.2-trixie
+            compiler: { cc: gcc, cpp: g++ }
+            standard: 26
+            cxxflags: -freflection
+            parallel: 2
           # Clang versions
           - { os: ubuntu-24.04, compiler: { cc: clang-16, cpp: clang++-16 } }
           - { os: ubuntu-24.04, compiler: { cc: clang-17, cpp: clang++-17 } }
@@ -55,12 +53,21 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
 
       - name: Install specific compiler version
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && !matrix.toolchain.container
         run: |
           sudo apt-get update
 
           # Install the compiler
           sudo apt-get install -y ${{ matrix.toolchain.compiler.cc }} ${{ matrix.toolchain.compiler.cpp }}
+
+      - name: Install build tools in the GCC container
+        if: matrix.toolchain.container
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ccache libssl-dev ninja-build python3-venv time zstd
+          python3 -m venv /tmp/build-tools
+          /tmp/build-tools/bin/pip install cmake==4.2.3
+          echo "/tmp/build-tools/bin" >> "$GITHUB_PATH"
 
       - name: Select OpenSSL 3 on macOS
         if: runner.os == 'macOS'
@@ -104,6 +111,7 @@ jobs:
           -B ${{ steps.strings.outputs.build-output-dir }}
           -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.compiler.cpp }}
           -DCMAKE_C_COMPILER=${{ matrix.toolchain.compiler.cc }}
+          -DCMAKE_CXX_STANDARD=${{ matrix.toolchain.standard || 20 }}
           -DCMAKE_CXX_FLAGS="${{ matrix.toolchain.cxxflags }}"
           -DCMAKE_C_COMPILER_LAUNCHER=${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
           -DCMAKE_CXX_COMPILER_LAUNCHER=${{ runner.os == 'Windows' && 'sccache' || 'ccache' }}
@@ -112,58 +120,28 @@ jobs:
           -G "Ninja Multi-Config"
 
       - name: Build
-        # Build your program with the given configuration. Note that --config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-        # Limit concurrent GCC 12 and 14 template-heavy compilations to fit the hosted runner's memory.
-        # Log its peak memory usage to help diagnose runner shutdowns.
+        # Limit template-heavy builds to fit the hosted runner's memory and report peak usage.
         run: >
-          ${{ (matrix.toolchain.compiler.cc == 'gcc-12' || matrix.toolchain.compiler.cc == 'gcc-14') && '/usr/bin/time -v' || '' }}
+          ${{ matrix.toolchain.parallel && '/usr/bin/time -v' || '' }}
           cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
-          ${{ (matrix.toolchain.compiler.cc == 'gcc-12' || matrix.toolchain.compiler.cc == 'gcc-14') && '--parallel 2' || '' }}
+          ${{ matrix.toolchain.parallel && format('--parallel {0}', matrix.toolchain.parallel) || '' }}
+
+      - name: Verify reflection coverage
+        if: matrix.toolchain.standard == 26
+        working-directory: ${{ steps.strings.outputs.build-output-dir }}
+        run: |
+          test/${{ matrix.build_type }}/distributed_test --gtest_list_tests | grep -F HandlersAvailableBeforeFirstSpawn
 
       - name: Test
         working-directory: ${{ steps.strings.outputs.build-output-dir }}
-        # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-        # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-        if: runner.os != 'Windows'
-        run: >
-          TSAN_OPTIONS=suppressions=${{ github.workspace }}/test/tsan_suppression.txt
-          ctest --build-config ${{ matrix.build_type }} --output-on-failure
-
-      - name: Test(Windows)
-        working-directory: ${{ steps.strings.outputs.build-output-dir }}
-        # Execute tests defined by the CMake configuration. Note that --build-config is needed because the default Windows generator is a multi-config generator (Visual Studio generator).
-        # See https://cmake.org/cmake/help/latest/manual/ctest.1.html for more detail
-        if: runner.os == 'Windows'
-        run: >
-          ctest --build-config ${{ matrix.build_type }} --output-on-failure
-
-  cpp26:
-    name: GCC 16 / C++26 reflection
-    runs-on: ubuntu-24.04
-    container: gcc:16.2-trixie
-    steps:
-      - uses: actions/checkout@v4
-      - name: Install build tools
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends ninja-build python3-venv
-          python3 -m venv /tmp/build-tools
-          /tmp/build-tools/bin/pip install cmake==4.2.3
-          echo "/tmp/build-tools/bin" >> "$GITHUB_PATH"
-      - name: Build distributed tests with reflection
-        run: |
-          cmake -S . -B build -G Ninja -DCMAKE_CXX_STANDARD=26 -DCMAKE_CXX_FLAGS=-freflection
-          cmake --build build --parallel 2 --target distributed_test multi_process_test
-      - name: Verify reflection coverage and run distributed tests
-        run: |
-          # Fail if the toolchain silently compiled only the C++20 fallback.
-          build/test/distributed_test --gtest_list_tests | grep -F HandlersAvailableBeforeFirstSpawn
-          ctest --test-dir build --output-on-failure --no-tests=error -R '^(distributed|multi_process)_test$'
+        env:
+          TSAN_OPTIONS: suppressions=${{ github.workspace }}/test/tsan_suppression.txt
+        run: ctest --build-config ${{ matrix.build_type }} --output-on-failure --no-tests=error
 
   # This is the job you would "Require" in GitHub settings
   all-tests-passed:
     name: check whether all tests passed
-    needs: [build_and_test, cpp26]
+    needs: build_and_test
     runs-on: ubuntu-latest
     steps:
       - run: echo "All matrix jobs passed!"

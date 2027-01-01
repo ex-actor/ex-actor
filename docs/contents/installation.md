@@ -8,7 +8,7 @@ C++20 is the default. CI tests the following compilers.
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14 (C++20), 16 (C++26 distributed tests) |
+| GCC      | 12 - 14 (C++20), 16 (C++26) |
 | Clang    | 16 - 18         |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 

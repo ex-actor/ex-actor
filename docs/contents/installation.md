@@ -8,7 +8,7 @@ This project requires C++20. The following compilers are tested in CI:
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 11 - 14         |
+| GCC      | 12 - 14         |
 | Clang    | 16 - 18         |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 
@@ -29,7 +29,7 @@ wget -O CPM.cmake https://github.com/cpm-cmake/CPM.cmake/releases/latest/downloa
 Then you can use `CPMAddPackage` to add `ex_actor` as your dependency:
 
 ```cmake
-cmake_minimum_required(VERSION 3.25.0 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28.0 FATAL_ERROR)
 project(my_project)
 
 # For more information on how to add CPM to your project, see: https://github.com/cpm-cmake/CPM.cmake#adding-cpm

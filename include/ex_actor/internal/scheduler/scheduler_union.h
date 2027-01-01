@@ -25,7 +25,9 @@
 
 namespace ex_actor::internal {
 
-struct SchedulerUnionSchedulerBase : ex::scheduler_t {};
+struct SchedulerUnionSchedulerBase : ex::scheduler_t {
+  using scheduler_concept = ex::scheduler_tag;
+};
 
 }  // namespace ex_actor::internal
 

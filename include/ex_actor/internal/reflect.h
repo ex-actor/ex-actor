@@ -98,7 +98,7 @@ using CoAwaitType =
     decltype(std::declval<ex::task<void>::promise_type>().await_transform(std::declval<Sender>()).await_resume());
 
 template <class Sender, class... Ts>
-concept SenderOf = ex::sender_of<Sender, ex::set_value_t(Ts...)>;
+concept SenderOf = ex::sender_of<Sender, ex::set_value_t(Ts...), ex::env<>>;
 
 template <auto kMethod>
 constexpr auto UnwrapReturnSenderIfNested() {

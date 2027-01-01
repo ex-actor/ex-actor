@@ -47,6 +47,7 @@ struct SchedulerSender : ex::sender_t, StoppableSchedulerCompletionSignatures {
 
 template <typename Pool>
 struct SchedulerHandle : ex::scheduler_t {
+  using scheduler_concept = ex::scheduler_tag;
   Pool* thread_pool;
   SchedulerSender<Pool> schedule() const noexcept { return {.thread_pool = thread_pool}; }
   friend bool operator==(const SchedulerHandle& lhs, const SchedulerHandle& rhs) noexcept {

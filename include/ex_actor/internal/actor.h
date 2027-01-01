@@ -191,6 +191,7 @@ class AnyStdExecScheduler : public TypeErasedActorScheduler {
  * the scheduler passed to the Actor constructor, which is used to schedule the actor itself.
  */
 struct StdExecSchedulerForActorMessageSubmission : public ex::scheduler_t {
+  using scheduler_concept = ex::scheduler_tag;
   explicit StdExecSchedulerForActorMessageSubmission(TypeErasedActor* actor, size_t mailbox_index = 0)
       : actor(actor), mailbox_index(mailbox_index) {}
   TypeErasedActor* actor;

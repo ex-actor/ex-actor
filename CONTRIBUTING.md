@@ -47,7 +47,8 @@ cd ex-actor
 # If it fails or blocks due to network issues, just retry it.
 # Previously downloaded dependencies are kept in ~/.cache/CPM, so they won't be downloaded again.
 python3 scripts/regen_build_dir.py
-# Or for C++26 reflection (CMake 4.2+): python3 scripts/regen_build_dir.py --compiler gcc-16 -DCMAKE_CXX_STANDARD=26 --cxx_flags=-freflection
+# For C++26 reflection with CMake 4.2+, run this instead of the previous command.
+python3 scripts/regen_build_dir.py --compiler gcc-16 -DCMAKE_CXX_STANDARD=26 --cxx_flags=-freflection
 
 cd build
 

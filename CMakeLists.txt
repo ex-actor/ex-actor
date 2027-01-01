@@ -88,6 +88,8 @@ CPMAddPackage(
 )
 
 # ------------------- targets -------------------
+# ex_actor and its tests do not import modules. GCC 16 crashes with -fmodules-ts and -freflection.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 file(GLOB_RECURSE EX_ACTOR_SOURCES CONFIGURE_DEPENDS "src/*.cc")
 add_library(
   ex_actor

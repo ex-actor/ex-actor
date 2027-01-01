@@ -95,20 +95,13 @@ jobs:
           restore-keys: |
             cpm-
 
-      - name: Set reusable strings
-        # Turn repeated input strings (such as the build output directory) into step outputs. These step outputs can be used throughout the workflow file.
-        id: strings
-        shell: bash
-        run: |
-          echo "build-output-dir=${{ github.workspace }}/build" >> "$GITHUB_OUTPUT"
-
       - name: Configure CMake
         # Configure CMake in a 'build' subdirectory. `CMAKE_BUILD_TYPE` is only required if you are using a single-configuration generator such as make.
         # See https://cmake.org/cmake/help/latest/variable/CMAKE_BUILD_TYPE.html?highlight=cmake_build_type
         run: >
           cmake
-          -S ${{ github.workspace }}
-          -B ${{ steps.strings.outputs.build-output-dir }}
+          -S .
+          -B build
           -DCMAKE_CXX_COMPILER=${{ matrix.toolchain.compiler.cpp }}
           -DCMAKE_C_COMPILER=${{ matrix.toolchain.compiler.cc }}
           -DCMAKE_CXX_STANDARD=${{ matrix.toolchain.standard || 20 }}
@@ -123,17 +116,17 @@ jobs:
         # Limit template-heavy builds to fit the hosted runner's memory and report peak usage.
         run: >
           ${{ matrix.toolchain.parallel && '/usr/bin/time -v' || '' }}
-          cmake --build ${{ steps.strings.outputs.build-output-dir }} --config ${{ matrix.build_type }}
+          cmake --build build --config ${{ matrix.build_type }}
           ${{ matrix.toolchain.parallel && format('--parallel {0}', matrix.toolchain.parallel) || '' }}
 
       - name: Verify reflection coverage
         if: matrix.toolchain.standard == 26
-        working-directory: ${{ steps.strings.outputs.build-output-dir }}
+        working-directory: build
         run: |
           test/${{ matrix.build_type }}/distributed_test --gtest_list_tests | grep -F HandlersAvailableBeforeFirstSpawn
 
       - name: Test
-        working-directory: ${{ steps.strings.outputs.build-output-dir }}
+        working-directory: build
         env:
           TSAN_OPTIONS: suppressions=${{ github.workspace }}/test/tsan_suppression.txt
         run: ctest --build-config ${{ matrix.build_type }} --output-on-failure --no-tests=error

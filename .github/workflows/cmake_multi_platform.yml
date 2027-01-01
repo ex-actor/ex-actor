@@ -30,6 +30,7 @@ jobs:
           - { os: ubuntu-24.04, compiler: { cc: gcc-12, cpp: g++-12 }, parallel: 2 }
           - { os: ubuntu-24.04, compiler: { cc: gcc-13, cpp: g++-13 } }
           - { os: ubuntu-24.04, compiler: { cc: gcc-14, cpp: g++-14 }, parallel: 2 }
+          - { os: ubuntu-26.04, compiler: { cc: gcc-15, cpp: g++-15 }, parallel: 2 }
           - os: ubuntu-24.04
             name: GCC 16 / C++26
             container: gcc:16.2-trixie
@@ -41,7 +42,12 @@ jobs:
           - { os: ubuntu-24.04, compiler: { cc: clang-16, cpp: clang++-16 } }
           - { os: ubuntu-24.04, compiler: { cc: clang-17, cpp: clang++-17 } }
           - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "" }
-          # Sanitizers (using latest clang)
+          - { os: ubuntu-24.04, compiler: { cc: clang-19, cpp: clang++-19 }, llvm: 19 }
+          - { os: ubuntu-26.04, compiler: { cc: clang-20, cpp: clang++-20 } }
+          - { os: ubuntu-26.04, compiler: { cc: clang-21, cpp: clang++-21 } }
+          - { os: ubuntu-26.04, compiler: { cc: clang-22, cpp: clang++-22 } }
+          - { os: ubuntu-24.04, compiler: { cc: clang-23, cpp: clang++-23 }, llvm: 23 }
+          # Sanitizers
           - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "-fsanitize=thread" }
           - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "-fsanitize=address" }
 
@@ -52,13 +58,15 @@ jobs:
         if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
 
-      - name: Install specific compiler version
-        if: runner.os == 'Linux' && !matrix.toolchain.container
+      - name: Install Clang versions missing from the runner image
+        if: matrix.toolchain.llvm
+        env:
+          LLVM_VERSION: ${{ matrix.toolchain.llvm }}
         run: |
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/keyrings/llvm.asc >/dev/null
+          echo "deb [signed-by=/etc/apt/keyrings/llvm.asc] https://apt.llvm.org/noble/ llvm-toolchain-noble-$LLVM_VERSION main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-
-          # Install the compiler
-          sudo apt-get install -y ${{ matrix.toolchain.compiler.cc }} ${{ matrix.toolchain.compiler.cpp }}
+          sudo apt-get install -y "clang-$LLVM_VERSION"
 
       - name: Install build tools in the GCC container
         if: matrix.toolchain.container

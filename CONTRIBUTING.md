@@ -31,23 +31,13 @@ For deeper dive we recommend you to use AI coding tools like [Cursor](https://cu
 
 ## How to build from source
 
-C++20 is the default. CI tests the following compilers.
+This project requires C++20 and above. The following compilers/flags are tested in CI:
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14 (C++20), 16 (C++26) |
-| Clang    | 16 - 18         |
+| GCC      | 12-15(C++20), 16(C++26 -freflection) |
+| Clang    | 16-23(C++20)    |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
-
-To run the full C++26 test suite, use GCC 16 and CMake 4.2 or newer in a separate build directory.
-
-```bash
-CC=gcc-16 CXX=g++-16 cmake -S . -B build26 -G Ninja -DCMAKE_CXX_STANDARD=26 -DCMAKE_CXX_FLAGS=-freflection
-cmake --build build26 --parallel 2
-ctest --test-dir build26 --output-on-failure
-```
-
-For the default C++20 build, follow these steps.
 
 ```bash
 cd ex-actor
@@ -57,6 +47,7 @@ cd ex-actor
 # If it fails or blocks due to network issues, just retry it.
 # Previously downloaded dependencies are kept in ~/.cache/CPM, so they won't be downloaded again.
 python3 scripts/regen_build_dir.py
+# Or for C++26 reflection (CMake 4.2+): python3 scripts/regen_build_dir.py --compiler gcc-16 -DCMAKE_CXX_STANDARD=26 --cxx_flags=-freflection
 
 cd build
 

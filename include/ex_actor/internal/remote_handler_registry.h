@@ -18,6 +18,7 @@
 #if defined(__cpp_impl_reflection) && __has_include(<meta>)
 #include <algorithm>
 #include <meta>
+#include <span>
 #endif
 
 #include <functional>
@@ -285,14 +286,39 @@ consteval auto RemoteMethods() {
   return methods;
 }
 
+// EXA_REMOTE may appear outside the actor's namespace. A hidden friend on
+// the actor's tag lets every factory for that actor see the same allowlist.
+template <class T>
+struct RemoteListTag {
+  template <auto kCreateFn>
+  friend consteval auto HasRemoteList(RemoteListTag);
+};
+
+template <class T>
+struct ExplicitRemoteList {
+  template <auto kCreateFn>
+  friend consteval auto HasRemoteList(RemoteListTag<T>) {
+    return true;
+  }
+};
+
+template <auto kCreateFn, auto... kMethods>
+struct ExplicitRemoteRegistrar : ExplicitRemoteList<FnReturnType<kCreateFn>>,
+                                 RemoteFuncHandlerRegistrar<kCreateFn, kMethods...> {};
+
 // Expand into the same registrar as an explicit list so both forms use identical wire keys.
 template <auto kCreateFn>
 auto MakeRemoteRegistrar() {
   using ActorClass = typename Signature<decltype(kCreateFn)>::ReturnType;
-  static constexpr auto methods = std::define_static_array(RemoteMethods<ActorClass>());
-  return []<size_t... I>(std::index_sequence<I...>) {
-    return RemoteFuncHandlerRegistrar<kCreateFn, &[:methods[I]:]...> {/*automatic=*/true};
-  }(std::make_index_sequence<methods.size()> {});
+  if constexpr (requires { HasRemoteList<kCreateFn>(RemoteListTag<ActorClass> {}); }) {
+    // Unlisted methods may have signatures that cannot be serialized.
+    RemoteFuncHandlerRegistrar<kCreateFn>::RegisterCreation();
+  } else {
+    static constexpr auto methods = std::define_static_array(RemoteMethods<ActorClass>());
+    return []<size_t... I>(std::index_sequence<I...>) {
+      return RemoteFuncHandlerRegistrar<kCreateFn, &[:methods[I]:]...> {/*automatic=*/true};
+    }(std::make_index_sequence<methods.size()> {});
+  }
 }
 
 // Mirror the constructor overload set so normal C++ overload resolution chooses the
@@ -321,20 +347,49 @@ struct RemoteConstructors<First, Rest...> : First, Rest... {
 template <class T>
 consteval std::meta::info RemoteConstructorsOf() {
   std::vector<std::meta::info> constructors;
-  for (auto member : std::meta::members_of(^^T, std::meta::access_context::unprivileged())) {
-    if (!std::meta::is_constructor(member) || !std::meta::is_public(member) || std::meta::is_deleted(member) ||
-        std::meta::is_copy_constructor(member) || std::meta::is_move_constructor(member)) {
-      continue;
-    }
-    std::vector<std::meta::info> types {^^T};
-    for (auto param : std::meta::parameters_of(member)) {
-      // For omitted trailing defaults, invoke T with the shorter argument list on the worker.
-      if (std::meta::has_default_argument(param)) {
-        constructors.push_back(std::meta::substitute(^^RemoteConstructor, types));
+  constexpr auto access = std::meta::access_context::unprivileged();
+  auto add = [&](const std::vector<std::meta::info>& types) {
+    // Overloads with trailing defaults can share an ambiguous prefix.
+    if (std::meta::is_constructible_type(^^T, std::span(types).subspan(1))) {
+      auto ctor = std::meta::substitute(^^RemoteConstructor, types);
+      if (!std::ranges::contains(constructors, ctor)) {
+        constructors.push_back(ctor);
       }
-      types.push_back(std::meta::type_of(param));
     }
-    constructors.push_back(std::meta::substitute(^^RemoteConstructor, types));
+  };
+  std::vector<std::meta::info> classes {^^T};
+  for (size_t i = 0; i < classes.size(); ++i) {
+    auto type = classes[i];
+    bool declares_constructor = false;
+    for (auto member : std::meta::members_of(type, access)) {
+      if (!std::meta::is_constructor(member) || std::meta::is_copy_constructor(member) ||
+          std::meta::is_move_constructor(member)) {
+        continue;
+      }
+      declares_constructor |= std::meta::is_user_declared(member);
+      if (!std::meta::is_public(member) || std::meta::is_deleted(member)) {
+        continue;
+      }
+      std::vector<std::meta::info> types {^^T};
+      for (auto param : std::meta::parameters_of(member)) {
+        // For omitted trailing defaults, invoke T with the shorter argument list on the worker.
+        if (std::meta::has_default_argument(param)) {
+          add(types);
+        }
+        types.push_back(std::meta::type_of(param));
+      }
+      add(types);
+    }
+    // members_of omits inherited constructors. For actors relying on using
+    // Base::Base, try base signatures that can actually construct the actor.
+    if (!declares_constructor && !std::meta::is_aggregate_type(type)) {
+      for (auto base : std::meta::bases_of(type, access)) {
+        auto base_type = std::meta::dealias(std::meta::type_of(base));
+        if (!std::ranges::contains(classes, base_type)) {
+          classes.push_back(base_type);
+        }
+      }
+    }
   }
   if (constructors.empty()) {
     throw "Remote actors need a public non-template constructor or an explicit factory";
@@ -348,6 +403,9 @@ using ConstructorsOf = [:RemoteConstructorsOf<T>():];
 // Instantiated by ToNode even when this process only executes the receiving branch.
 template <class T>
 inline ConstructorsOf<T> remote_constructors;
+#else
+template <auto kCreateFn, auto... kMethods>
+using ExplicitRemoteRegistrar = RemoteFuncHandlerRegistrar<kCreateFn, kMethods...>;
 #endif
 
 #define EXA_CONCATENATE_DIRECT(s1, s2, s3, s4) s1##s2##s3##s4
@@ -355,10 +413,9 @@ inline ConstructorsOf<T> remote_constructors;
 #define EXA_ANONYMOUS_VARIABLE(str) EXA_CONCATENATE(str, __LINE__, _, __COUNTER__)
 }  // namespace ex_actor::internal
 
-#define EXA_REMOTE(...)                                                                        \
-  /* NOLINTNEXTLINE(misc-use-internal-linkage) */                                              \
-  inline ::ex_actor::internal::RemoteFuncHandlerRegistrar<__VA_ARGS__> EXA_ANONYMOUS_VARIABLE( \
-      exa_remote_func_registrar_);
+#define EXA_REMOTE(...)                           \
+  /* NOLINTNEXTLINE(misc-use-internal-linkage) */ \
+  inline ::ex_actor::internal::ExplicitRemoteRegistrar<__VA_ARGS__> EXA_ANONYMOUS_VARIABLE(exa_remote_func_registrar_);
 
 #if defined(__cpp_lib_reflection)
 namespace ex_actor {

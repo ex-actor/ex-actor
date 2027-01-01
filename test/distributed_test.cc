@@ -80,6 +80,19 @@ class B {
 };
 EXA_REMOTE(&B::Create);
 
+// Guard the local spawn allocation budget without a timing loop in CI.
+struct OriginalSpawnStorage {
+  ex_actor::internal::BasicActorRef<ex_actor::internal::ActorRegistryBackend> backend;
+  uint64_t node_id;
+  ex_actor::ActorConfig config;
+  std::tuple<> args;
+};
+static_assert(sizeof(ex_actor::Spawn<A>()) <= sizeof(OriginalSpawnStorage));
+static_assert(sizeof(ex_actor::Spawn<&A::Create>()) <= sizeof(OriginalSpawnStorage));
+static_assert(
+    std::is_same_v<decltype(std::declval<ex_actor::internal::ActorRegistryBackend&>().SpawnWithClass<A>(0, {})),
+                   ex_actor::ActorRef<A>>);
+
 class C {
  public:
   static C Create() { return C(); }
@@ -111,6 +124,17 @@ class DirectWorker : public WorkerPrefix, public WorkerMiddle {
 
  private:
   std::string name_;
+};
+
+struct ConstructorBase {
+  ConstructorBase(int x, int y = 0) : value(x + y) {}
+  ConstructorBase(int x, double y = 1.0) : value(x * y) {}
+  int value;
+  int Read() const { return value; }
+};
+
+struct InheritedWorker : ConstructorBase {
+  using ConstructorBase::ConstructorBase;
 };
 
 struct ReceiverOnly {
@@ -155,6 +179,8 @@ class PingWorker {
   std::string Error() { throw std::runtime_error("error from " + name_); }
 
   void NotRegisteredFunc() {}
+  // EXA_REMOTE omits this method, so direct spawning must never instantiate its serializer.
+  void Local(int* out) const noexcept { *out = 1; }
 
  private:
   std::string name_;
@@ -368,6 +394,10 @@ TEST(DistributedTest, ConstructionInDistributedMode) {
     EXPECT_EQ(co_await direct.Send<&WorkerBase::Add>(2), 12);
     co_await direct.Send<&DirectWorker::Reset>();
     EXPECT_EQ(co_await direct.Send<&DirectWorker::Name>(), "");
+    auto sum = co_await registry.Spawn<InheritedWorker>(3, 4).ToNode(remote_node_id);
+    EXPECT_EQ(co_await sum.Send<&InheritedWorker::Read>(), 7);
+    auto product = co_await registry.Spawn<InheritedWorker>(3, 4.0).ToNode(remote_node_id);
+    EXPECT_EQ(co_await product.Send<&InheritedWorker::Read>(), 12);
     auto defaults = co_await registry.Spawn<DirectWorker>().ToNode(remote_node_id);
     EXPECT_EQ(co_await defaults.Send<&DirectWorker::Name>(), "7");
     auto numbered = registry.Spawn<DirectWorker>(42);

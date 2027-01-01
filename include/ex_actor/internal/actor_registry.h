@@ -23,6 +23,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#include <variant>
 
 #include "ex_actor/internal/actor.h"
 #include "ex_actor/internal/actor_ref.h"
@@ -46,21 +47,24 @@ class ActorRegistryBackend {
 
   ex::task<void> AsyncDestroyAllActors();
 
+  // Keep direct local creation synchronous. Returning a task here allocates a
+  // coroutine frame for every local spawn.
+  template <class UserClass, class... Args>
+  ActorRef<UserClass> SpawnWithClass(uint64_t node_id, ActorConfig config, Args... args) {
+    EXA_THROW_CHECK(node_id == this_node_id_)
+        << "Spawn<UserClass> can only be used to create local actor without C++26 reflection. Use Spawn<&CreateFn>.";
+    return SpawnLocal<UserClass>(node_id, std::move(config), std::move(args)...);
+  }
+
+#if defined(__cpp_lib_reflection)
   template <class T, class... Args>
   using RemoteSpawn = ex::task<ActorRef<T>> (ActorRegistryBackend::*)(uint64_t, ActorConfig, Args...);
 
-  template <class UserClass, class... Args>
-  ex::task<ActorRef<UserClass>> SpawnWithClass(uint64_t node_id, ActorConfig config,
-                                               RemoteSpawn<UserClass, Args...> remote_spawn, Args... args) {
-    if (node_id == this_node_id_) {
-      co_return SpawnLocal<UserClass>(node_id, std::move(config), std::move(args)...);
-    }
-    EXA_THROW_CHECK(remote_spawn != nullptr)
-        << "Spawn<UserClass> can only be used to create local actor without C++26 reflection. Use Spawn<&CreateFn>.";
-    // GCC 15 crashes when the member pointer call is directly inside co_await.
-    auto spawn = (this->*remote_spawn)(node_id, std::move(config), std::move(args)...);
-    co_return co_await std::move(spawn);
+  template <class T, class... Args>
+  ex::task<ActorRef<T>> SpawnOnNode(uint64_t node_id, ActorConfig config, RemoteSpawn<T, Args...> spawn, Args... args) {
+    return (this->*spawn)(node_id, std::move(config), std::move(args)...);
   }
+#endif
 
   /**
    * @brief Spawn an actor (local or remote) using a factory function, with config.
@@ -240,8 +244,8 @@ class SpawnBuilder : public ex::sender_t {
   using completion_signatures = ex::completion_signatures<ex::set_value_t(ActorRef<UserClass>),
                                                           ex::set_error_t(std::exception_ptr), ex::set_stopped_t()>;
 
-  explicit SpawnBuilder(BasicActorRef<ActorRegistryBackend> backend_ref, uint64_t node_id, Args... args)
-      : backend_ref_(std::move(backend_ref)), node_id_(node_id), args_(std::move(args)...) {}
+  explicit SpawnBuilder(const BasicActorRef<ActorRegistryBackend>* backend_ref, uint64_t node_id, Args... args)
+      : backend_ref_(backend_ref), node_id_(node_id), args_(std::move(args)...) {}
 
   SpawnBuilder& ToNode(uint64_t node_id) & {
 #if defined(__cpp_lib_reflection)
@@ -288,19 +292,34 @@ class SpawnBuilder : public ex::sender_t {
     return std::apply(
         [this, node_id, config = std::forward<Config>(config)](auto&&... a) mutable {
           if constexpr (kCreateFn == nullptr) {
-            return backend_ref_.template SendLocal<&ActorRegistryBackend::SpawnWithClass<UserClass, Args...>>(
-                node_id, std::move(config), remote_spawn_, std::forward<decltype(a)>(a)...);
+            auto local = [&] {
+              return backend_ref_->template SendLocal<&ActorRegistryBackend::SpawnWithClass<UserClass, Args...>>(
+                  node_id, std::move(config), std::forward<decltype(a)>(a)...);
+            };
+#if defined(__cpp_lib_reflection)
+            auto remote = [&] {
+              return backend_ref_->template SendLocal<&ActorRegistryBackend::SpawnOnNode<UserClass, Args...>>(
+                  node_id, std::move(config), remote_spawn_, std::forward<decltype(a)>(a)...);
+            };
+            using Choice = std::variant<decltype(local()), decltype(remote())>;
+            return SenderVariant {remote_spawn_ ? Choice {remote()} : Choice { local() }};
+#else
+            return local();
+#endif
           } else {
-            return backend_ref_.template SendLocal<&ActorRegistryBackend::SpawnWithCreateFn<kCreateFn, Args...>>(
+            return backend_ref_->template SendLocal<&ActorRegistryBackend::SpawnWithCreateFn<kCreateFn, Args...>>(
                 node_id, std::move(config), std::forward<decltype(a)>(a)...);
           }
         },
         std::forward<Tuple>(args));
   }
 
-  BasicActorRef<ActorRegistryBackend> backend_ref_;
+  // The registry owns both the backend actor and its reference for the same lifetime.
+  const BasicActorRef<ActorRegistryBackend>* backend_ref_;
   uint64_t node_id_ = 0;
+#if defined(__cpp_lib_reflection)
   ActorRegistryBackend::RemoteSpawn<UserClass, Args...> remote_spawn_ = nullptr;
+#endif
   ActorConfig config_ {};
   std::tuple<Args...> args_;
 };
@@ -330,7 +349,7 @@ class ActorRegistry {
   SenderOf<ActorRef<UserClass>> auto Spawn(Args... args)
     requires(std::is_constructible_v<UserClass, Args...>)
   {
-    return SpawnBuilder<UserClass, /*kCreateFn=*/nullptr, Args...>(backend_actor_ref_, this_node_id_,
+    return SpawnBuilder<UserClass, /*kCreateFn=*/nullptr, Args...>(&backend_actor_ref_, this_node_id_,
                                                                    std::move(args)...);
   }
 
@@ -339,7 +358,7 @@ class ActorRegistry {
   SenderOf<ActorRef<FnReturnType<kCreateFn>>> auto Spawn(Args... args)
     requires(std::is_invocable_v<decltype(kCreateFn), Args...>)
   {
-    return SpawnBuilder<FnReturnType<kCreateFn>, kCreateFn, Args...>(backend_actor_ref_, this_node_id_,
+    return SpawnBuilder<FnReturnType<kCreateFn>, kCreateFn, Args...>(&backend_actor_ref_, this_node_id_,
                                                                      std::move(args)...);
   }
 

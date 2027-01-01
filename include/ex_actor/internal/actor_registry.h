@@ -23,7 +23,9 @@
 #include <type_traits>
 #include <unordered_map>
 #include <utility>
+#if defined(__cpp_impl_reflection) && __has_include(<meta>)
 #include <variant>
+#endif
 
 #include "ex_actor/internal/actor.h"
 #include "ex_actor/internal/actor_ref.h"

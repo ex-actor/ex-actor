@@ -35,14 +35,14 @@ This project requires C++20. The following compilers are tested in CI:
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 11 - 14         |
+| GCC      | 12 - 14         |
 | Clang    | 16 - 18         |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 
 ```bash
 cd ex-actor
 
-# Generate the build directory (requires python3, CMake, and Ninja)
+# Generate the build directory (requires python3, CMake 3.28 or newer, and Ninja)
 # It might take several minutes the first time, mostly downloading dependencies from GitHub.
 # If it fails or blocks due to network issues, just retry it.
 # Previously downloaded dependencies are kept in ~/.cache/CPM, so they won't be downloaded again.

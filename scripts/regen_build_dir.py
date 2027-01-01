@@ -35,7 +35,7 @@ parser.add_argument(
 )
 parser.add_argument(
     "--compiler", dest="compiler", default=None,
-    help="Compiler to use, e.g. 'gcc-11' or 'clang-18'. "
+    help="Compiler to use, e.g. 'gcc-12' or 'clang-18'. "
          "Sets CMAKE_C_COMPILER and CMAKE_CXX_COMPILER accordingly.",
 )
 parser.add_argument(
@@ -51,7 +51,7 @@ def resolve_compiler(compiler):
     if not match:
         raise ValueError(
             f"Unsupported --compiler value: {compiler!r}. "
-            "Expected something like 'gcc-11' or 'clang-18'."
+            "Expected something like 'gcc-12' or 'clang-18'."
         )
     family, suffix = match.group(1), match.group(2) or ""
     cxx_family = "g++" if family == "gcc" else "clang++"

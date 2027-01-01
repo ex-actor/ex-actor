@@ -1,4 +1,4 @@
-cmake_minimum_required(VERSION 3.25.0 FATAL_ERROR)
+cmake_minimum_required(VERSION 3.28.0 FATAL_ERROR)
 # CMake 4.x errors on cmake_minimum_required(VERSION < 3.5). Clamp to 3.5 for old deps like libzmq.
 if(CMAKE_VERSION VERSION_GREATER_EQUAL 4.0)
   set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
@@ -30,12 +30,10 @@ endif()
 
 # ------------------- dependencies -------------------
 
-# When C++26 is ready, I'll add a build option to switch to the real std::execution in C++26,
-# allow you to remove the dependency on stdexec. Stay tuned!
 CPMAddPackage(
   NAME stdexec
   GITHUB_REPOSITORY NVIDIA/stdexec
-  GIT_TAG 73559e8963dab7a4ece32ede22f6472c9a815032
+  GIT_TAG v0.11.0
   OPTIONS "BUILD_TESTING OFF"
   OPTIONS "STDEXEC_BUILD_EXAMPLES OFF"
   OPTIONS "STDEXEC_INSTALL ON"

@@ -23,7 +23,7 @@ Usage:
     python3 test/doc_test.py --verbose
 
 Requirements:
-    - cmake (>= 3.25.0)
+    - cmake (>= 3.28.0)
     - ninja
     - wget
     - C++20 compiler
@@ -90,7 +90,7 @@ def create_cmake_lists(test_files: List[Tuple[str, str]], source_dir: Path, cmak
         source_dir: Path to the ex_actor source directory
         cmake_file: Path where CMakeLists.txt should be written
     """
-    cmake_content = f"""cmake_minimum_required(VERSION 3.25.0 FATAL_ERROR)
+    cmake_content = f"""cmake_minimum_required(VERSION 3.28.0 FATAL_ERROR)
 project(doc_tests)
 
 enable_testing()

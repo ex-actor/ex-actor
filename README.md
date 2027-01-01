@@ -5,7 +5,7 @@
 
 [![License: Apache2.0](https://img.shields.io/badge/License-Apache2.0-00c600.svg)](https://opensource.org/licenses/apache-2.0)
 [![Generic badge](https://img.shields.io/badge/C++-20-blue.svg)](https://ex-actor.github.io/ex-actor/installation/)
-[![Generic badge](https://img.shields.io/badge/gcc-11+-blue.svg)](https://ex-actor.github.io/ex-actor/installation/)
+[![Generic badge](https://img.shields.io/badge/gcc-12+-blue.svg)](https://ex-actor.github.io/ex-actor/installation/)
 [![Generic badge](https://img.shields.io/badge/clang-16+-blue.svg)](https://ex-actor.github.io/ex-actor/installation/)
 [![Generic badge](https://img.shields.io/badge/MSVC-14.50+-blue.svg)](https://ex-actor.github.io/ex-actor/installation/)
 [![Build and test](https://github.com/ex-actor/ex-actor/actions/workflows/cmake_multi_platform.yml/badge.svg)](https://github.com/ex-actor/ex-actor/actions/workflows/cmake_multi_platform.yml)

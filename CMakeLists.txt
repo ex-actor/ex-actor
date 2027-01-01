@@ -9,7 +9,9 @@ include(CMakePackageConfigHelpers)
 include(CheckLibraryExists)
 
 # ------------------- global setups -------------------
-set(CMAKE_CXX_STANDARD 20)
+if(NOT DEFINED CMAKE_CXX_STANDARD OR CMAKE_CXX_STANDARD LESS 20)
+  set(CMAKE_CXX_STANDARD 20)
+endif()
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
   add_compile_options(-fdiagnostics-color=always)
@@ -86,6 +88,8 @@ CPMAddPackage(
 )
 
 # ------------------- targets -------------------
+# ex_actor and its tests do not import modules. GCC 16 crashes with -fmodules-ts and -freflection.
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 file(GLOB_RECURSE EX_ACTOR_SOURCES CONFIGURE_DEPENDS "src/*.cc")
 add_library(
   ex_actor

@@ -353,9 +353,8 @@ TEST(ComplexApiTest, MultipleStructArguments) {
     co_await actor.template Send<&MultiStructActor::ProcessPointAndPerson>(pt, std::move(person));
 
     std::string info = co_await actor.template Send<&MultiStructActor::GetCombinedInfo>();
-    EXPECT_NE(info.find("Bob"), std::string::npos);
-    EXPECT_NE(info.find("10."), std::string::npos);
-    EXPECT_NE(info.find("20."), std::string::npos);
+    // C++26 std::to_string no longer pads whole doubles with trailing zeros.
+    EXPECT_EQ(info, "Bob at (" + std::to_string(pt.x) + ", " + std::to_string(pt.y) + ")");
 
     // Test with three structs
     Point pt2 {.x = 5.0, .y = 15.0};
@@ -371,9 +370,8 @@ TEST(ComplexApiTest, MultipleStructArguments) {
     co_await actor.template Send<&MultiStructActor::SetMultipleStructs>(pt2, std::move(packet), std::move(config));
 
     std::string summary = co_await actor.template Send<&MultiStructActor::GetFullSummary>();
-    EXPECT_NE(summary.find("5."), std::string::npos);
-    EXPECT_NE(summary.find("123"), std::string::npos);
-    EXPECT_NE(summary.find("MultiStruct"), std::string::npos);
+    EXPECT_EQ(summary, "Point: (" + std::to_string(pt2.x) + ", " + std::to_string(pt2.y) +
+                           "), Packet ID: 123, Config: MultiStruct v1");
 
     bool has_data = co_await actor.template Send<&MultiStructActor::HasData>();
     EXPECT_TRUE(has_data);

@@ -126,13 +126,11 @@ See ⚙️[Installation](https://ex-actor.github.io/ex-actor/installation/) page
 
 ## `std::execution` is in C++26, why does it only require C++20?
 
-C++26 is not finalized, now we depend on an early implementation of `std::execution` - [nvidia/stdexec](https://github.com/NVIDIA/stdexec), which only requires C++20. (it's like `fmtlib` vs `std::format` and `ranges-v3` vs `std::ranges`)
+We depend on an early implementation of `std::execution` - [nvidia/stdexec](https://github.com/NVIDIA/stdexec), which only requires C++20. (it's like `fmtlib` vs `std::format` and `ranges-v3` vs `std::ranges`)
 
-Once C++26 is ready, we'll add a build option to switch to the real `std::execution` in C++26, allowing you to remove the dependency on `stdexec`. And it'll only be an option, you can still use `stdexec` because all senders based on `stdexec` will work well with `std::execution`.
+Once std::execution is ready in released compilers, we'll add a build option to switch to the real `std::execution` in C++26, allowing you to remove the dependency on `stdexec`. And it'll only be an option, you can still use `stdexec` because all senders based on `stdexec` will work well with `std::execution`.
 
 **From our side, we'll keep our code compatible with both `stdexec` and `std::execution`**. So don't worry about the dependency.
-
-BTW, with C++26's reflection, most boilerplate of the distributed mode API can be eliminated. I'll add a new set of APIs for C++26 in the future, stay tuned!
 
 ## Is it production-ready?
 

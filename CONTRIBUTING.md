@@ -31,12 +31,12 @@ For deeper dive we recommend you to use AI coding tools like [Cursor](https://cu
 
 ## How to build from source
 
-This project requires C++20. The following compilers are tested in CI:
+This project requires C++20 and above. The following compilers/flags are tested in CI:
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14         |
-| Clang    | 16 - 18         |
+| GCC      | 12-15(C++20), 16(C++26 -freflection) |
+| Clang    | 16-23(C++20)    |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 
 ```bash
@@ -47,6 +47,8 @@ cd ex-actor
 # If it fails or blocks due to network issues, just retry it.
 # Previously downloaded dependencies are kept in ~/.cache/CPM, so they won't be downloaded again.
 python3 scripts/regen_build_dir.py
+# For C++26 reflection with CMake 4.2+, run this instead of the previous command.
+python3 scripts/regen_build_dir.py --compiler gcc-16 -DCMAKE_CXX_STANDARD=26 --cxx_flags=-freflection
 
 cd build
 

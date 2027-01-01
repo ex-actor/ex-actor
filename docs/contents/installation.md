@@ -4,18 +4,17 @@ If you have no existing project, only want to build ex_actor itself, see [contri
 
 ## Supported Compilers
 
-This project requires C++20. The following compilers are tested in CI:
+This project requires C++20 and above. The following compilers/flags are tested in CI:
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14         |
-| Clang    | 16 - 18         |
+| GCC      | 12-15(C++20), 16(C++26 -freflection) |
+| Clang    | 16-23(C++20)    |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 
 !!! warning "Caution: GCC < 13 has a compiler bug, needs special workaround to use"
 
     GCC versions before 13 have a coroutine bug that causes **double-free errors** when a temporary containing heap-allocated fields (e.g. `std::string`) is used as a direct initializer in a `co_await` expression. This affects any API argument like structs passed to `Send()` or `Spawn()`. See [Known Issues](#known-issues-gcc-before-13) for details and workarounds.
-
 
 ## CMake Projects
 

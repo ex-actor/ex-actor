@@ -9,6 +9,7 @@
 #include <string>
 #include <thread>
 #include <tuple>
+#include <type_traits>
 #include <variant>
 #include <vector>
 
@@ -25,6 +26,48 @@ using testing::Throws;
 
 namespace logging = ex_actor::internal::log;
 
+#if defined(__cpp_lib_reflection)
+struct RegistrationBase {
+  void Inherited() {}
+  [[= ex_actor::local_only]] void LocalBase(int*);
+  virtual void VirtualLocal() {}
+};
+
+struct Left : virtual RegistrationBase {};
+struct Right : virtual RegistrationBase {};
+struct HiddenBase {
+  void Hidden();
+};
+struct AmbiguousBase {
+  void Ambiguous();
+};
+struct FirstPath : AmbiguousBase {};
+struct SecondPath : AmbiguousBase {};
+
+struct RegistrationProbe : Left, Right, FirstPath, SecondPath, private HiddenBase {
+  static RegistrationProbe Create() { return {}; }
+  void Update(int) {}
+  int Read() const { return 42; }
+  [[= ex_actor::local_only]] void Local(int*);
+  void ExActorOnSpawned(int);
+  void ExActorShouldActivate(int);
+  void Deleted() = delete;
+  void operator()();
+  template <class T>
+  void Generic(T);
+
+ private:
+  [[= ex_actor::local_only]] void VirtualLocal() override {}
+  void Helper();
+};
+
+using ExpectedRegistrar =
+    ex_actor::internal::RemoteFuncHandlerRegistrar<&RegistrationProbe::Create, &RegistrationProbe::Update,
+                                                   &RegistrationProbe::Read, &RegistrationBase::Inherited>;
+static_assert(
+    std::is_same_v<decltype(ex_actor::internal::MakeRemoteRegistrar<&RegistrationProbe::Create>()), ExpectedRegistrar>);
+#endif
+
 class A {
  public:
   static A Create() { return A(); }
@@ -37,10 +80,88 @@ class B {
 };
 EXA_REMOTE(&B::Create);
 
+// Guard the local spawn allocation budget without a timing loop in CI.
+struct OriginalSpawnStorage {
+  ex_actor::internal::BasicActorRef<ex_actor::internal::ActorRegistryBackend> backend;
+  uint64_t node_id;
+  ex_actor::ActorConfig config;
+  std::tuple<> args;
+};
+static_assert(sizeof(ex_actor::Spawn<A>()) <= sizeof(OriginalSpawnStorage));
+static_assert(sizeof(ex_actor::Spawn<&A::Create>()) <= sizeof(OriginalSpawnStorage));
+static_assert(
+    std::is_same_v<decltype(std::declval<ex_actor::internal::ActorRegistryBackend&>().SpawnWithClass<A>(0, {})),
+                   ex_actor::ActorRef<A>>);
+
 class C {
  public:
   static C Create() { return C(); }
 };
+
+#if defined(__cpp_lib_reflection)
+struct WorkerBase {
+  int offset = 10;
+  int Add(int value) const { return offset + value; }
+};
+
+struct WorkerMiddle : WorkerBase {};
+struct WorkerPrefix {
+  int prefix = 5;
+};
+
+class DirectWorker : public WorkerPrefix, public WorkerMiddle {
+ public:
+  explicit DirectWorker(std::string name) : name_(std::move(name)) {}
+  explicit DirectWorker(int id = 7) : name_(std::to_string(id)) {}
+  DirectWorker(const DirectWorker&) = delete;
+
+  std::string Name() const { return name_; }
+  [[= ex_actor::local_only]] void CopyName(std::string* out) const { *out = name_; }
+  stdexec::task<void> Reset() {
+    name_.clear();
+    co_return;
+  }
+
+ private:
+  std::string name_;
+};
+
+struct ConstructorBase {
+  ConstructorBase(int x, int y = 0) : value(x + y) {}
+  ConstructorBase(int x, double y = 1.0) : value(x * y) {}
+  int value;
+  int Read() const { return value; }
+};
+
+struct InheritedWorker : ConstructorBase {
+  using ConstructorBase::ConstructorBase;
+};
+
+struct ReceiverOnly {
+  int Read() const { return 1; }
+};
+
+TEST(DistributedTest, HandlersAvailableBeforeFirstSpawn) {
+  // A worker running the same binary may never enter the branch containing ToNode.
+  using namespace ex_actor::internal;
+  auto& handlers = RemoteActorRequestHandlerRegistry::GetInstance();
+  EXPECT_TRUE(handlers.GetRemoteActorCreationHandler(
+      GetUniqueNameForFunction<&RemoteConstructor<DirectWorker, std::string>::Create>()));
+  EXPECT_TRUE(handlers.GetRemoteActorMethodCallHandler(
+      ComputeRemoteMethodHandlerKey<&DirectWorker::Name>(FnvHash(GetTypeName<DirectWorker>()))));
+}
+
+TEST(DistributedTest, ExplicitWorkerRegistration) {
+  ex_actor::RegisterRemote<ReceiverOnly>();
+  ex_actor::RegisterRemote<ReceiverOnly>();
+  using namespace ex_actor::internal;
+  auto& handlers = RemoteActorRequestHandlerRegistry::GetInstance();
+  EXPECT_TRUE(
+      handlers.GetRemoteActorCreationHandler(GetUniqueNameForFunction<&RemoteConstructor<ReceiverOnly>::Create>()));
+  EXPECT_TRUE(handlers.GetRemoteActorMethodCallHandler(
+      ComputeRemoteMethodHandlerKey<&ReceiverOnly::Read>(FnvHash(GetTypeName<ReceiverOnly>()))));
+}
+#endif
 
 class D {
  public:
@@ -58,6 +179,8 @@ class PingWorker {
   std::string Error() { throw std::runtime_error("error from " + name_); }
 
   void NotRegisteredFunc() {}
+  // EXA_REMOTE omits this method, so direct spawning must never instantiate its serializer.
+  void Local(int* out) const noexcept { *out = 1; }
 
  private:
   std::string name_;
@@ -259,9 +382,33 @@ TEST(DistributedTest, ConstructionInDistributedMode) {
                                Property(&std::exception::what, HasSubstr("forgot to register it with EXA_REMOTE"))));
 
     logging::Info("creating remote actor D without static create function");
+#if defined(__cpp_lib_reflection)
+    auto remote_d = co_await registry.Spawn<D>().ToNode(remote_node_id);
+    EXPECT_EQ(remote_d.GetNodeId(), remote_node_id);
+    auto local = co_await registry.Spawn<DirectWorker>("Local");
+    std::string copied;
+    co_await local.SendLocal<&DirectWorker::CopyName>(&copied);
+    EXPECT_EQ(copied, "Local");
+    auto direct = co_await registry.Spawn<DirectWorker>("Alice").ToNode(remote_node_id);
+    EXPECT_EQ(co_await direct.Send<&DirectWorker::Name>(), "Alice");
+    EXPECT_EQ(co_await direct.Send<&WorkerBase::Add>(2), 12);
+    co_await direct.Send<&DirectWorker::Reset>();
+    EXPECT_EQ(co_await direct.Send<&DirectWorker::Name>(), "");
+    auto sum = co_await registry.Spawn<InheritedWorker>(3, 4).ToNode(remote_node_id);
+    EXPECT_EQ(co_await sum.Send<&InheritedWorker::Read>(), 7);
+    auto product = co_await registry.Spawn<InheritedWorker>(3, 4.0).ToNode(remote_node_id);
+    EXPECT_EQ(co_await product.Send<&InheritedWorker::Read>(), 12);
+    auto defaults = co_await registry.Spawn<DirectWorker>().ToNode(remote_node_id);
+    EXPECT_EQ(co_await defaults.Send<&DirectWorker::Name>(), "7");
+    auto numbered = registry.Spawn<DirectWorker>(42);
+    numbered.ToNode(remote_node_id);
+    auto named = co_await std::move(numbered);
+    EXPECT_EQ(co_await named.Send<&DirectWorker::Name>(), "42");
+#else
     EXPECT_THAT(
         [&]() { stdexec::sync_wait(registry.Spawn<D>().ToNode(remote_node_id)); },
         Throws<std::exception>(Property(&std::exception::what, HasSubstr("can only be used to create local actor"))));
+#endif
 
     // test remote creation error propagation
     auto do_create_error = [&]() -> void {
@@ -276,6 +423,12 @@ TEST(DistributedTest, ConstructionInDistributedMode) {
     auto sender = ping_worker.Send<&PingWorker::Ping>("hello");
     auto reply = co_await std::move(sender);
     EXPECT_EQ(reply, "ack from Alice, msg got: hello");
+
+#if defined(__cpp_lib_reflection)
+    // A reflected constructor must respect the existing EXA_REMOTE method allowlist.
+    auto mixed = co_await registry.Spawn<PingWorker>("Mixed").ToNode(remote_node_id);
+    EXPECT_EQ(co_await mixed.Send<&PingWorker::Ping>("hi"), "ack from Mixed, msg got: hi");
+#endif
 
     // test call a not registered function
     logging::Info("calling PingWorker::NotRegisteredFunc");

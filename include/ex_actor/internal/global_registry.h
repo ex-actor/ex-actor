@@ -93,8 +93,9 @@ inline SenderOf<WaitClusterStateResult> auto WaitClusterState(std::function<bool
 void HoldResource(std::shared_ptr<void> resource);
 
 /**
- * @brief Spawn a local actor. Returns a SpawnBuilder (which is a sender) that can optionally be configured
- * with .ToNode() and/or .WithConfig() before awaiting.
+ * @brief Spawn an actor directly with optional .WithConfig(). With C++26 reflection,
+ * .ToNode(id) also enables remote creation and registers the actor's public methods.
+ * Call RegisterRemote<UserClass>() in a worker binary that does not contain this spawn call.
  *
  * @code
  * // Default (local node, default config):

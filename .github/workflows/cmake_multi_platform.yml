@@ -42,7 +42,7 @@ jobs:
           # Clang versions
           - { os: ubuntu-24.04, compiler: { cc: clang-16, cpp: clang++-16 } }
           - { os: ubuntu-24.04, compiler: { cc: clang-17, cpp: clang++-17 } }
-          - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 } }
+          - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "" }
           # Sanitizers (using latest clang)
           - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "-fsanitize=thread" }
           - { os: ubuntu-24.04, compiler: { cc: clang-18, cpp: clang++-18 }, cxxflags: "-fsanitize=address" }
@@ -137,10 +137,33 @@ jobs:
         run: >
           ctest --build-config ${{ matrix.build_type }} --output-on-failure
 
+  cpp26:
+    name: GCC 16 / C++26 reflection
+    runs-on: ubuntu-24.04
+    container: gcc:16.2-trixie
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build tools
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ninja-build python3-venv
+          python3 -m venv /tmp/build-tools
+          /tmp/build-tools/bin/pip install cmake==4.2.3
+          echo "/tmp/build-tools/bin" >> "$GITHUB_PATH"
+      - name: Build distributed tests with reflection
+        run: |
+          cmake -S . -B build -G Ninja -DCMAKE_CXX_STANDARD=26 -DCMAKE_CXX_FLAGS=-freflection
+          cmake --build build --parallel 2 --target distributed_test multi_process_test
+      - name: Verify reflection coverage and run distributed tests
+        run: |
+          # Fail if the toolchain silently compiled only the C++20 fallback.
+          build/test/distributed_test --gtest_list_tests | grep -F HandlersAvailableBeforeFirstSpawn
+          ctest --test-dir build --output-on-failure --no-tests=error -R '^(distributed|multi_process)_test$'
+
   # This is the job you would "Require" in GitHub settings
   all-tests-passed:
     name: check whether all tests passed
-    needs: build_and_test
+    needs: [build_and_test, cpp26]
     runs-on: ubuntu-latest
     steps:
       - run: echo "All matrix jobs passed!"

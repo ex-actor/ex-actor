@@ -19,6 +19,8 @@ This framework **turns your C++ class into a stateful async service** (so called
 
 When the actor is local, args in method will be passed directly in memory. When it's a remote actor, we'll help you to serialize them, send through network, and get the return value back.
 
+With [C++26 reflection](https://ex-actor.github.io/ex-actor/distributed_mode/#c26), the same binary can spawn an actor remotely with `co_await ex_actor::Spawn<Worker>(args...).ToNode(node_id)`. No factory or registration macro is required. A separate worker binary can call `ex_actor::RegisterRemote<Worker>()` before joining the cluster.
+
 This programming paradigm is called "Actor Model". It's a very easy way to write distributed & highly concurrent programs, because you don't need any locks in your code. Just write plain classes.
 
 # Key Features
@@ -126,9 +128,7 @@ See ⚙️[Installation](https://ex-actor.github.io/ex-actor/installation/) page
 
 ## `std::execution` is in C++26, why does it only require C++20?
 
-C++26 is not finalized, now we depend on an early implementation of `std::execution` - [nvidia/stdexec](https://github.com/NVIDIA/stdexec), which only requires C++20. (it's like `fmtlib` vs `std::format` and `ranges-v3` vs `std::ranges`)
-
-Once C++26 is ready, we'll add a build option to switch to the real `std::execution` in C++26, allowing you to remove the dependency on `stdexec`. And it'll only be an option, you can still use `stdexec` because all senders based on `stdexec` will work well with `std::execution`.
+[NVIDIA/stdexec](https://github.com/NVIDIA/stdexec) provides the execution APIs on C++20. Enabling C++26 reflection changes how remote actors are registered. Both modes still use `stdexec`.
 
 **From our side, we'll keep our code compatible with both `stdexec` and `std::execution`**. So don't worry about the dependency.
 

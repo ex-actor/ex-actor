@@ -31,13 +31,23 @@ For deeper dive we recommend you to use AI coding tools like [Cursor](https://cu
 
 ## How to build from source
 
-This project requires C++20. The following compilers are tested in CI:
+C++20 is the default. CI tests the following compilers.
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14         |
+| GCC      | 12 - 14 (C++20), 16 (C++26 distributed tests) |
 | Clang    | 16 - 18         |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
+
+To run the C++26 reflection tests with GCC 16 and CMake 4.2 or newer, use a separate build directory.
+
+```bash
+CC=gcc-16 CXX=g++-16 cmake -S . -B build26 -G Ninja -DCMAKE_CXX_STANDARD=26 -DCMAKE_CXX_FLAGS=-freflection
+cmake --build build26 --parallel 2 --target distributed_test multi_process_test
+ctest --test-dir build26 --output-on-failure -R '^(distributed|multi_process)_test$'
+```
+
+For the default C++20 build, follow these steps.
 
 ```bash
 cd ex-actor

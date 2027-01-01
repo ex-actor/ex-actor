@@ -20,6 +20,16 @@ class PingWorker {
 };
 EXA_REMOTE(&PingWorker::CreateFn, &PingWorker::Ping);
 
+#if defined(__cpp_lib_reflection)
+struct DirectWorker {
+  explicit DirectWorker(std::string name) : name_(std::move(name)) {}
+  std::string Name() const { return name_; }
+
+ private:
+  std::string name_;
+};
+#endif
+
 // Usage: <binary> <listen_address> <node_name> <peer_node_name> [contact_address]
 stdexec::task<void> MainCoroutine(int argc, char** argv) {
   EXA_THROW_CHECK(argc >= 4) << "Usage: <binary> <listen_address> <node_name> <peer_node_name> [contact_address]";
@@ -53,6 +63,15 @@ stdexec::task<void> MainCoroutine(int argc, char** argv) {
   std::string ping_res = co_await ping_worker.Send<&PingWorker::Ping>("hello");
   assert(ping_res == "ack from Alice, msg got: hello");
   (void)ping_res;
+
+#if defined(__cpp_lib_reflection)
+  // Only the first process calls Spawn. The other must already have the handlers.
+  if (contact_address.empty()) {
+    auto direct = co_await ex_actor::Spawn<DirectWorker>("Bob").ToNode(remote_node_id);
+    auto name = co_await direct.Send<&DirectWorker::Name>();
+    EXA_THROW_CHECK(name == "Bob") << "Unexpected remote actor name " << name;
+  }
+#endif
 
   logging::Info("All work done");
   co_await ex_actor::WaitOsExitSignal();

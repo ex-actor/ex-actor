@@ -4,11 +4,11 @@ If you have no existing project, only want to build ex_actor itself, see [contri
 
 ## Supported Compilers
 
-This project requires C++20. The following compilers are tested in CI:
+C++20 is the default. CI tests the following compilers.
 
 | Compiler | Tested versions |
 |----------|-----------------|
-| GCC      | 12 - 14         |
+| GCC      | 12 - 14 (C++20), 16 (C++26 distributed tests) |
 | Clang    | 16 - 18         |
 | MSVC     | 14.50 / `_MSC_VER` 1950 (VS 2026) |
 
@@ -16,6 +16,13 @@ This project requires C++20. The following compilers are tested in CI:
 
     GCC versions before 13 have a coroutine bug that causes **double-free errors** when a temporary containing heap-allocated fields (e.g. `std::string`) is used as a direct initializer in a `co_await` expression. This affects any API argument like structs passed to `Send()` or `Spawn()`. See [Known Issues](#known-issues-gcc-before-13) for details and workarounds.
 
+
+### Optional C++26 reflection
+
+For [remote creation without a factory](distributed_mode.md#c26),
+build the actor library and all participating nodes with GCC 16, `-std=c++26` and `-freflection`.
+With CMake 4.2 or newer, pass `-DCMAKE_CXX_STANDARD=26 -DCMAKE_CXX_FLAGS=-freflection` at configure time.
+The factory API and `EXA_REMOTE` remain available in both language modes.
 
 ## CMake Projects
 
